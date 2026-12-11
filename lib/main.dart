@@ -40,7 +40,6 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
   bool _isConnecting = false;
   String _rxBuffer = '';
 
-  // System & Mode states
   String _mode = 'MANUAL';
   String _fsmState = 'IDLE';
   double _tiltDeg = 0.0;
@@ -49,13 +48,11 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
   double _targetAzDeg = 0.0;
   double _pwmDuty = 60;
 
-  // GPS states
   bool _gpsFix = false;
   String _lat = '30.6700';
   String _lon = '73.1100';
   String _pktTime = '--:--:--';
 
-  // MPU6050 states
   double _accDeg = 0.0;
   double _tempC = 0.0;
   String _rawAcc = '0, 0, 0';
@@ -90,8 +87,9 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
 
     setState(() => _isConnecting = true);
     try {
-      await _connection?.dispose();
+      _connection?.dispose();
       final conn = await BluetoothConnection.toAddress(selected.address);
+      if (!mounted) return;
       setState(() {
         _connection = conn;
         _isConnecting = false;
@@ -127,7 +125,8 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
 
   void _sendCmd(String cmd) {
     if (!_isConnected) return;
-    _connection!.output.add(Uint8List.fromList(utf8.encode('$cmd\n')));
+    final bytes = Uint8List.fromList(utf8.encode('$cmd\n'));
+    _connection!.output.add(bytes);
   }
 
   void _setMode(String mode) {
@@ -145,10 +144,6 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
   }
 
   void _parseLine(String line) {
-    // Expected formats:
-    // STAT,MODE:AUTO,ST:TRACK_MOVE,TILT:18.4,TGT_TILT:22.0,AZ:10.0,TGT_AZ:14.0
-    // GPS,FIX:1,LAT:30.6712,LON:73.1105,PKT:21:34:10
-    // MPU,TILT:18.4,ACC:18.1,AX:120,AY:-410,AZ:16100,TEMP:26.5
     final parts = line.split(',');
     if (parts.isEmpty) return;
 
