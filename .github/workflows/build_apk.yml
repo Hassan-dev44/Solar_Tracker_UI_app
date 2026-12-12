@@ -31,36 +31,38 @@ jobs:
           if [ ! -d android ]; then
             flutter create . --platforms=android --project-name solar_tracker --org com.example
           fi
+          mkdir -p assets/docs assets/icon
 
-      - name: Add Bluetooth permissions
+      - name: Generate app icon image
+        run: |
+          python3 -m pip install pillow
+          python3 tools/make_icon.py
+
+      - name: Add Bluetooth permissions and app name
         run: |
           MANIFEST=android/app/src/main/AndroidManifest.xml
           if ! grep -q "BLUETOOTH_CONNECT" "$MANIFEST"; then
             sed -i '/<application/i \    <uses-permission android:name="android.permission.BLUETOOTH"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>' "$MANIFEST"
           fi
+          sed -i 's/android:label="[^"]*"/android:label="Solar Tracker"/' "$MANIFEST"
 
       - name: Get packages
         run: flutter pub get
 
+      - name: Create launcher icons
+        run: dart run flutter_launcher_icons
+
       - name: Patch flutter_bluetooth_serial for new Gradle
         run: |
           PLUGIN_DIR=$(find $HOME/.pub-cache/hosted -type d -name "flutter_bluetooth_serial-*" | head -n 1)
-          echo "Plugin dir: $PLUGIN_DIR"
           GRADLE="$PLUGIN_DIR/android/build.gradle"
           PLUGIN_MANIFEST="$PLUGIN_DIR/android/src/main/AndroidManifest.xml"
-
-          # namespace add karo
           if ! grep -q "namespace" "$GRADLE"; then
             sed -i "/^android {/a\    namespace 'io.github.edufolly.flutterbluetoothserial'" "$GRADLE"
           fi
-          # compileSdk update
           sed -i 's/compileSdkVersion [0-9]*/compileSdkVersion 34/' "$GRADLE"
-          # jcenter hata do
           sed -i 's/jcenter()/mavenCentral()/g' "$GRADLE"
-          # manifest se package attribute hata do
           sed -i 's/package="[^"]*"//' "$PLUGIN_MANIFEST"
-
-          cat "$GRADLE"
 
       - name: Build APK
         run: flutter build apk --release
