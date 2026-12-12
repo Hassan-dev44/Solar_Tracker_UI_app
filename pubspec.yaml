@@ -1,15 +1,19 @@
-name: solar_tracker_app
-description: STM32F407 Solar Tracker Bluetooth Test Bench
+name: solar_tracker
+description: Solar Tracker Test Bench
 publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: '^3.14.0'
+  sdk: '>=3.0.0 <4.0.0'
 
 dependencies:
   flutter:
     sdk: flutter
-  flutter_bluetooth_classic_serial: ^1.0.0
+  flutter_bluetooth_serial: ^0.4.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
 
 flutter:
   uses-material-design: true
