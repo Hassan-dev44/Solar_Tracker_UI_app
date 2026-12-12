@@ -1,74 +1,59 @@
-name: Build APK
-
-on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.22.3'
-          channel: stable
-          cache: true
-
-      - name: Create android project if missing
-        run: |
-          if [ ! -d android ]; then
-            flutter create . --platforms=android --project-name solar_tracker --org com.example
-          fi
-          mkdir -p assets/docs assets/icon
-
       - name: Generate app icon image
         run: |
           python3 -m pip install pillow
-          python3 tools/make_icon.py
+          mkdir -p assets/icon
+          python3 - <<'PY'
+          from PIL import Image, ImageDraw, ImageFilter
+          import math
 
-      - name: Add Bluetooth permissions and app name
-        run: |
-          MANIFEST=android/app/src/main/AndroidManifest.xml
-          if ! grep -q "BLUETOOTH_CONNECT" "$MANIFEST"; then
-            sed -i '/<application/i \    <uses-permission android:name="android.permission.BLUETOOTH"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>' "$MANIFEST"
-          fi
-          sed -i 's/android:label="[^"]*"/android:label="Solar Tracker"/' "$MANIFEST"
+          S = 1024
+          img = Image.new("RGB", (S, S), (7, 16, 28))
+          d = ImageDraw.Draw(img)
+          for y in range(S):
+              d.line([(0, y), (S, y)], fill=(7, 16 + int(34 * y / S), 28 + int(46 * y / S)))
 
-      - name: Get packages
-        run: flutter pub get
+          glow = Image.new("RGB", (S, S), (0, 0, 0))
+          g = ImageDraw.Draw(glow)
+          teal = (45, 212, 191)
+          yellow = (253, 224, 71)
 
-      - name: Create launcher icons
-        run: dart run flutter_launcher_icons
+          traces = [
+              [(60, 880), (260, 880), (330, 810)],
+              [(964, 880), (764, 880), (694, 810)],
+              [(60, 700), (170, 700), (230, 640)],
+              [(964, 700), (854, 700), (794, 640)],
+          ]
+          for t in traces:
+              g.line(t, fill=teal, width=14)
+              x, y = t[0]
+              g.ellipse([x - 18, y - 18, x + 18, y + 18], fill=teal)
 
-      - name: Patch flutter_bluetooth_serial for new Gradle
-        run: |
-          PLUGIN_DIR=$(find $HOME/.pub-cache/hosted -type d -name "flutter_bluetooth_serial-*" | head -n 1)
-          GRADLE="$PLUGIN_DIR/android/build.gradle"
-          PLUGIN_MANIFEST="$PLUGIN_DIR/android/src/main/AndroidManifest.xml"
-          if ! grep -q "namespace" "$GRADLE"; then
-            sed -i "/^android {/a\    namespace 'io.github.edufolly.flutterbluetoothserial'" "$GRADLE"
-          fi
-          sed -i 's/compileSdkVersion [0-9]*/compileSdkVersion 34/' "$GRADLE"
-          sed -i 's/jcenter()/mavenCentral()/g' "$GRADLE"
-          sed -i 's/package="[^"]*"//' "$PLUGIN_MANIFEST"
+          cx, cy, r = 740, 250, 105
+          g.ellipse([cx - r, cy - r, cx + r, cy + r], fill=yellow)
+          for i in range(12):
+              a = math.radians(i * 30)
+              g.line([(cx + math.cos(a) * (r + 25), cy + math.sin(a) * (r + 25)),
+                      (cx + math.cos(a) * (r + 85), cy + math.sin(a) * (r + 85))],
+                     fill=yellow, width=16)
 
-      - name: Build APK
-        run: flutter build apk --release
+          p = [(220, 800), (804, 800), (720, 440), (304, 440)]
+          g.polygon(p, fill=(30, 100, 200))
+          for i in range(1, 4):
+              t = i / 4
+              a = (p[3][0] + (p[2][0] - p[3][0]) * t, p[3][1])
+              b = (p[0][0] + (p[1][0] - p[0][0]) * t, p[0][1])
+              g.line([a, b], fill=(160, 220, 255), width=10)
+          for i in range(1, 3):
+              t = i / 3
+              y = p[3][1] + (p[0][1] - p[3][1]) * t
+              xl = p[3][0] + (p[0][0] - p[3][0]) * t
+              xr = p[2][0] + (p[1][0] - p[2][0]) * t
+              g.line([(xl, y), (xr, y)], fill=(160, 220, 255), width=10)
+          g.line(p + [p[0]], fill=(200, 240, 255), width=12)
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: solar-tracker-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          blur = glow.filter(ImageFilter.GaussianBlur(28))
+          img = Image.blend(img, Image.composite(blur, img, blur.convert("L")), 0.9)
+          img.paste(glow, (0, 0), glow.convert("L").point(lambda v: 255 if v > 10 else 0))
+          img.save("assets/icon/icon.png")
+          print("icon done")
+          PY
