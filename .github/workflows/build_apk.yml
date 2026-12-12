@@ -1,38 +1,72 @@
-name: Build Flutter APK
+name: Build APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [ "main", "master" ]
+    branches: [ main, master ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout code
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Flutter
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.22.3'
           channel: stable
+          cache: true
 
-      - name: Generate Android files if missing
+      - name: Create android project if missing
         run: |
-          if [ ! -f "android/app/build.gradle" ] && [ ! -f "android/app/build.gradle.kts" ]; then
-            flutter create --platforms=android .
+          if [ ! -d android ]; then
+            flutter create . --platforms=android --project-name solar_tracker --org com.example
           fi
 
-      - name: Get dependencies
+      - name: Add Bluetooth permissions
+        run: |
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          if ! grep -q "BLUETOOTH_CONNECT" "$MANIFEST"; then
+            sed -i '/<application/i \    <uses-permission android:name="android.permission.BLUETOOTH"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>' "$MANIFEST"
+          fi
+
+      - name: Get packages
         run: flutter pub get
 
-      - name: Build Android APK
+      - name: Patch flutter_bluetooth_serial for new Gradle
         run: |
-          rm -f test/widget_test.dart
-          flutter build apk --debug
+          PLUGIN_DIR=$(find $HOME/.pub-cache/hosted -type d -name "flutter_bluetooth_serial-*" | head -n 1)
+          echo "Plugin dir: $PLUGIN_DIR"
+          GRADLE="$PLUGIN_DIR/android/build.gradle"
+          PLUGIN_MANIFEST="$PLUGIN_DIR/android/src/main/AndroidManifest.xml"
 
-      - name: Upload APK artifact
+          # namespace add karo
+          if ! grep -q "namespace" "$GRADLE"; then
+            sed -i "/^android {/a\    namespace 'io.github.edufolly.flutterbluetoothserial'" "$GRADLE"
+          fi
+          # compileSdk update
+          sed -i 's/compileSdkVersion [0-9]*/compileSdkVersion 34/' "$GRADLE"
+          # jcenter hata do
+          sed -i 's/jcenter()/mavenCentral()/g' "$GRADLE"
+          # manifest se package attribute hata do
+          sed -i 's/package="[^"]*"//' "$PLUGIN_MANIFEST"
+
+          cat "$GRADLE"
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: solar-tracker-apk
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: build/app/outputs/flutter-apk/app-release.apk
