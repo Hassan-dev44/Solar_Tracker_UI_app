@@ -128,7 +128,12 @@ jobs:
           sed -i 's/JavaVersion.VERSION_1_8/JavaVersion.VERSION_17/g' "$GRADLE"
           grep -q "lintOptions" "$GRADLE" || sed -i "/^android {/a\    lintOptions { checkReleaseBuilds false; abortOnError false }" "$GRADLE"
           cat "$GRADLE"
-
+      - name: Patch Bluetooth connection (insecure socket)
+        run: |
+          F=$(find $HOME/.pub-cache/hosted -name BluetoothConnection.java -path "*flutter_bluetooth_serial*" | head -n 1)
+          echo "File: $F"
+          sed -i 's/createRfcommSocketToServiceRecord/createInsecureRfcommSocketToServiceRecord/g' "$F"
+          grep -n "RfcommSocket" "$F"
 
       - name: Build APK
         run: flutter build apk --release --no-tree-shake-icons 2>&1 | tail -n 150
