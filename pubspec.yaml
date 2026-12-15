@@ -9,7 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_bluetooth_serial: ^0.4.0
+  flutter_blue_plus: ^1.31.13
   syncfusion_flutter_pdfviewer: ^26.2.14
 
 dev_dependencies:
