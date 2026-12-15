@@ -4,6 +4,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'ble.dart';
 import 'main.dart';
 import 'pages.dart';
+import 'bt_test.dart';
 
 class TrackerHomePage extends StatefulWidget {
   const TrackerHomePage({super.key});
@@ -192,6 +193,11 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
             title: const Text('Project Synopsis'),
             onTap: () => _openPage(
                 const PdfPage(title: 'Project Synopsis', asset: 'assets/docs/synopsis.pdf')),
+          ),
+          ListTile(
+            leading: const Icon(Icons.bug_report, color: kTeal),
+            title: const Text('Bluetooth Test'),
+            onTap: () => _openPage(BtTestPage(ble: _ble)),
           ),
           ListTile(
             leading: const Icon(Icons.groups, color: kTeal),
