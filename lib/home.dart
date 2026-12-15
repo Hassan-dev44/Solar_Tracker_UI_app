@@ -1,8 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:flutter_bluetooth_serial/flutter_bluetooth_serial.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'ble.dart';
 import 'main.dart';
 import 'pages.dart';
 
@@ -14,9 +13,9 @@ class TrackerHomePage extends StatefulWidget {
 }
 
 class _TrackerHomePageState extends State<TrackerHomePage> {
-  BluetoothConnection? _connection;
+  final BleSerial _ble = BleSerial();
+  StreamSubscription<String>? _lineSub;
   bool _isConnecting = false;
-  String _rxBuffer = '';
 
   String _mode = 'MANUAL';
   String _fsmState = 'IDLE';
@@ -37,7 +36,7 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
 
   Timer? _pollTimer;
 
-  bool get _isConnected => _connection != null && _connection!.isConnected;
+  bool get _isConnected => _ble.isConnected;
 
   @override
   void initState() {
@@ -52,7 +51,8 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
   @override
   void dispose() {
     _pollTimer?.cancel();
-    _connection?.dispose();
+    _lineSub?.cancel();
+    _ble.disconnect();
     super.dispose();
   }
 
@@ -65,31 +65,13 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
 
     setState(() => _isConnecting = true);
     try {
-      _connection?.dispose();
-      final conn = await BluetoothConnection.toAddress(selected.address);
-      if (!mounted) return;
-      setState(() {
-        _connection = conn;
-        _isConnecting = false;
+      await _ble.connect(selected, () {
+        if (mounted) setState(() {});
       });
-
-      conn.input?.listen(
-        (Uint8List data) {
-          _rxBuffer += ascii.decode(data, allowInvalid: true);
-          while (_rxBuffer.contains('\n')) {
-            final idx = _rxBuffer.indexOf('\n');
-            final line = _rxBuffer.substring(0, idx).trim();
-            _rxBuffer = _rxBuffer.substring(idx + 1);
-            if (line.isNotEmpty) {
-              _parseLine(line);
-            }
-          }
-        },
-        onDone: () {
-          if (mounted) setState(() => _connection = null);
-        },
-      );
-
+      _lineSub?.cancel();
+      _lineSub = _ble.lines.listen(_parseLine);
+      if (!mounted) return;
+      setState(() => _isConnecting = false);
       _sendCmd('GET_ALL');
     } catch (e) {
       if (mounted) {
@@ -103,8 +85,7 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
 
   void _sendCmd(String cmd) {
     if (!_isConnected) return;
-    final bytes = Uint8List.fromList(utf8.encode('$cmd\n'));
-    _connection!.output.add(bytes);
+    _ble.send('$cmd\n');
   }
 
   void _setMode(String mode) {
@@ -283,19 +264,22 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'WORKING MODE: $_mode',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                    ),
-                    Text(
-                      'FSM State: $_fsmState',
-                      style: TextStyle(color: Colors.grey.shade400),
-                    ),
-                  ],
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'WORKING MODE: $_mode',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      ),
+                      Text(
+                        'FSM State: $_fsmState',
+                        style: TextStyle(color: Colors.grey.shade400),
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: Colors.red.shade700,
