@@ -119,7 +119,7 @@ jobs:
           sed -i 's/compileSdkVersion [0-9]*/compileSdkVersion 34/' "$GRADLE"
           sed -i 's/jcenter()/mavenCentral()/g' "$GRADLE"
           sed -i 's/package="[^"]*"//' "$PLUGIN_MANIFEST"
-        
+
       - name: Extra Gradle fixes
         run: |
           PLUGIN_DIR=$(find $HOME/.pub-cache/hosted -type d -name "flutter_bluetooth_serial-*" | head -n 1)
@@ -128,15 +128,58 @@ jobs:
           sed -i 's/JavaVersion.VERSION_1_8/JavaVersion.VERSION_17/g' "$GRADLE"
           grep -q "lintOptions" "$GRADLE" || sed -i "/^android {/a\    lintOptions { checkReleaseBuilds false; abortOnError false }" "$GRADLE"
           cat "$GRADLE"
-      - name: Patch Bluetooth connection (insecure socket)
+
+      - name: Patch Bluetooth connection (channel 1 socket)
         run: |
-          F=$(find $HOME/.pub-cache/hosted -name BluetoothConnection.java -path "*flutter_bluetooth_serial*" | head -n 1)
-          echo "File: $F"
-          sed -i 's/createRfcommSocketToServiceRecord/createInsecureRfcommSocketToServiceRecord/g' "$F"
-          grep -n "RfcommSocket" "$F"
+          python3 - <<'PY'
+          import re, glob, os, sys
+
+          pattern = os.path.expanduser(
+              '~/.pub-cache/hosted/pub.dev/flutter_bluetooth_serial-*/android/src/main/java/'
+              'io/github/edufolly/flutterbluetoothserial/BluetoothConnection.java')
+          files = glob.glob(pattern)
+          if not files:
+              print("ERROR: BluetoothConnection.java nahi mili")
+              sys.exit(1)
+          f = files[0]
+          src = open(f).read()
+
+          rx = re.compile(
+              r'BluetoothSocket\s+socket\s*=\s*device\.create(?:Insecure)?'
+              r'RfcommSocketToServiceRecord\(\s*uuid\s*\)\s*;')
+
+          new = (
+              'BluetoothSocket socket;\n'
+              '        try {\n'
+              '            socket = (BluetoothSocket) device.getClass()'
+              '.getMethod("createRfcommSocket", new Class[] { int.class })'
+              '.invoke(device, 1);\n'
+              '        } catch (Exception e) {\n'
+              '            socket = device.createInsecureRfcommSocketToServiceRecord(uuid);\n'
+              '        }'
+          )
+
+          out, n = rx.subn(lambda m: new, src)
+          if n == 0:
+              print("ERROR: socket wali line nahi mili. File ke connect() ke lines:")
+              for i, l in enumerate(src.splitlines(), 1):
+                  if 'ocket' in l:
+                      print(i, l)
+              sys.exit(1)
+          open(f, 'w').write(out)
+          print("PATCH APPLIED in", f)
+          PY
 
       - name: Build APK
-        run: flutter build apk --release --no-tree-shake-icons 2>&1 | tail -n 150
+        run: |
+          set +e
+          flutter build apk --release --no-tree-shake-icons > build.log 2>&1
+          STATUS=$?
+          echo "=== ERROR SUMMARY ==="
+          grep -n -A 15 "What went wrong" build.log | head -n 60
+          grep -n -i "error:" build.log | head -n 20
+          exit $STATUS
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
