@@ -93,11 +93,11 @@ jobs:
           print("icon done")
           PY
 
-      - name: Add Bluetooth permissions and app name
+      - name: Add BLE permissions and app name
         run: |
           MANIFEST=android/app/src/main/AndroidManifest.xml
-          if ! grep -q "BLUETOOTH_CONNECT" "$MANIFEST"; then
-            sed -i '/<application/i \    <uses-permission android:name="android.permission.BLUETOOTH"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>' "$MANIFEST"
+          if ! grep -q "BLUETOOTH_SCAN" "$MANIFEST"; then
+            sed -i '/<application/i \    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>\n    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30"/>\n    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>' "$MANIFEST"
           fi
           sed -i 's/android:label="[^"]*"/android:label="Solar Tracker"/' "$MANIFEST"
 
@@ -107,68 +107,6 @@ jobs:
       - name: Create launcher icons
         continue-on-error: true
         run: dart run flutter_launcher_icons
-
-      - name: Patch flutter_bluetooth_serial for new Gradle
-        run: |
-          PLUGIN_DIR=$(find $HOME/.pub-cache/hosted -type d -name "flutter_bluetooth_serial-*" | head -n 1)
-          GRADLE="$PLUGIN_DIR/android/build.gradle"
-          PLUGIN_MANIFEST="$PLUGIN_DIR/android/src/main/AndroidManifest.xml"
-          if ! grep -q "namespace" "$GRADLE"; then
-            sed -i "/^android {/a\    namespace 'io.github.edufolly.flutterbluetoothserial'" "$GRADLE"
-          fi
-          sed -i 's/compileSdkVersion [0-9]*/compileSdkVersion 34/' "$GRADLE"
-          sed -i 's/jcenter()/mavenCentral()/g' "$GRADLE"
-          sed -i 's/package="[^"]*"//' "$PLUGIN_MANIFEST"
-
-      - name: Extra Gradle fixes
-        run: |
-          PLUGIN_DIR=$(find $HOME/.pub-cache/hosted -type d -name "flutter_bluetooth_serial-*" | head -n 1)
-          GRADLE="$PLUGIN_DIR/android/build.gradle"
-          sed -i "s/ext.kotlin_version = '[^']*'/ext.kotlin_version = '1.9.10'/" "$GRADLE"
-          sed -i 's/JavaVersion.VERSION_1_8/JavaVersion.VERSION_17/g' "$GRADLE"
-          grep -q "lintOptions" "$GRADLE" || sed -i "/^android {/a\    lintOptions { checkReleaseBuilds false; abortOnError false }" "$GRADLE"
-          cat "$GRADLE"
-
-      - name: Patch Bluetooth connection (channel 1 socket)
-        run: |
-          python3 - <<'PY'
-          import re, glob, os, sys
-
-          pattern = os.path.expanduser(
-              '~/.pub-cache/hosted/pub.dev/flutter_bluetooth_serial-*/android/src/main/java/'
-              'io/github/edufolly/flutterbluetoothserial/BluetoothConnection.java')
-          files = glob.glob(pattern)
-          if not files:
-              print("ERROR: BluetoothConnection.java nahi mili")
-              sys.exit(1)
-          f = files[0]
-          src = open(f).read()
-
-          rx = re.compile(
-              r'BluetoothSocket\s+socket\s*=\s*device\.create(?:Insecure)?'
-              r'RfcommSocketToServiceRecord\(\s*uuid\s*\)\s*;')
-
-          new = (
-              'BluetoothSocket socket;\n'
-              '        try {\n'
-              '            socket = (BluetoothSocket) device.getClass()'
-              '.getMethod("createRfcommSocket", new Class[] { int.class })'
-              '.invoke(device, 1);\n'
-              '        } catch (Exception e) {\n'
-              '            socket = device.createInsecureRfcommSocketToServiceRecord(uuid);\n'
-              '        }'
-          )
-
-          out, n = rx.subn(lambda m: new, src)
-          if n == 0:
-              print("ERROR: socket wali line nahi mili. File ke connect() ke lines:")
-              for i, l in enumerate(src.splitlines(), 1):
-                  if 'ocket' in l:
-                      print(i, l)
-              sys.exit(1)
-          open(f, 'w').write(out)
-          print("PATCH APPLIED in", f)
-          PY
 
       - name: Build APK
         run: |
