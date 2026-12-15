@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_bluetooth_serial/flutter_bluetooth_serial.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import 'main.dart';
 import 'dart:async';
@@ -125,83 +125,50 @@ class BondedDevicesPage extends StatefulWidget {
 }
 
 class _BondedDevicesPageState extends State<BondedDevicesPage> {
-  List<BluetoothDevice> _bonded = [];
-  final List<BluetoothDiscoveryResult> _found = [];
-  StreamSubscription<BluetoothDiscoveryResult>? _sub;
+  StreamSubscription<List<ScanResult>>? _sub;
+  List<ScanResult> _results = [];
   bool _scanning = false;
 
   @override
   void initState() {
     super.initState();
-    _loadBonded();
+    _sub = FlutterBluePlus.scanResults.listen((r) {
+      if (mounted) setState(() => _results = r);
+    });
+    _startScan();
   }
 
   @override
   void dispose() {
     _sub?.cancel();
-    FlutterBluetoothSerial.instance.cancelDiscovery();
+    FlutterBluePlus.stopScan();
     super.dispose();
   }
 
-  Future<void> _loadBonded() async {
-    final list = await FlutterBluetoothSerial.instance.getBondedDevices();
-    if (mounted) setState(() => _bonded = list);
-  }
-
-  void _startScan() {
-    _sub?.cancel();
-    setState(() {
-      _found.clear();
-      _scanning = true;
-    });
-    _sub = FlutterBluetoothSerial.instance.startDiscovery().listen(
-      (r) {
-        if (!mounted) return;
-        setState(() {
-          final i = _found.indexWhere((e) => e.device.address == r.device.address);
-          if (i >= 0) {
-            _found[i] = r;
-          } else {
-            _found.add(r);
-          }
-        });
-      },
-      onDone: () {
-        if (mounted) setState(() => _scanning = false);
-      },
-    );
-  }
-
-  Future<void> _stopScan() async {
-    await _sub?.cancel();
-    await FlutterBluetoothSerial.instance.cancelDiscovery();
+  Future<void> _startScan() async {
+    setState(() => _scanning = true);
+    try {
+      await FlutterBluePlus.startScan(timeout: const Duration(seconds: 10));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Scan error: $e')));
+      }
+    }
     if (mounted) setState(() => _scanning = false);
   }
 
-  Future<void> _pair(BluetoothDevice d) async {
-    await _stopScan();
-    final ok = await FlutterBluetoothSerial.instance.bondDeviceAtAddress(d.address);
-    await _loadBonded();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(ok == true ? 'Pair ho gaya' : 'Pair nahi ho saka')),
-    );
-  }
-
-  Future<void> _select(BluetoothDevice d) async {
-    await _stopScan();
-    if (mounted) Navigator.of(context).pop(d);
+  Future<void> _stopScan() async {
+    await FlutterBluePlus.stopScan();
+    if (mounted) setState(() => _scanning = false);
   }
 
   @override
   Widget build(BuildContext context) {
-    final bondedAddrs = _bonded.map((e) => e.address).toSet();
-    final newDevices =
-        _found.where((r) => !bondedAddrs.contains(r.device.address)).toList();
-
+    final list = [..._results]..sort((a, b) => b.rssi.compareTo(a.rssi));
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Bluetooth Devices'),
+        title: const Text('BLE Devices'),
         actions: [
           TextButton.icon(
             onPressed: _scanning ? _stopScan : _startScan,
@@ -216,47 +183,32 @@ class _BondedDevicesPageState extends State<BondedDevicesPage> {
               )
             : null,
       ),
-      body: ListView(
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
-            child: Text('Paired devices',
-                style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-          if (_bonded.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('Koi paired device nahi. Upar Scan dabayein.'),
+      body: list.isEmpty
+          ? Center(
+              child: Text(_scanning
+                  ? 'Scan ho raha hai...'
+                  : 'Koi device nahi mila. Scan dabayein.'),
+            )
+          : ListView.builder(
+              itemCount: list.length,
+              itemBuilder: (_, i) {
+                final r = list[i];
+                final name = r.advertisementData.advName.isNotEmpty
+                    ? r.advertisementData.advName
+                    : (r.device.platformName.isNotEmpty
+                        ? r.device.platformName
+                        : 'Unknown');
+                return ListTile(
+                  leading: const Icon(Icons.bluetooth),
+                  title: Text(name),
+                  subtitle: Text('${r.device.remoteId.str}   RSSI: ${r.rssi}'),
+                  onTap: () async {
+                    await _stopScan();
+                    if (context.mounted) Navigator.of(context).pop(r.device);
+                  },
+                );
+              },
             ),
-          for (final d in _bonded)
-            ListTile(
-              leading: const Icon(Icons.bluetooth_connected),
-              title: Text(d.name ?? 'Unknown Device'),
-              subtitle: Text(d.address),
-              onTap: () => _select(d),
-            ),
-          const Divider(),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Text('Naye devices (tap karke pair karein)',
-                style: TextStyle(fontWeight: FontWeight.bold)),
-          ),
-          if (newDevices.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(_scanning ? 'Scan ho raha hai...' : 'Scan dabayein.'),
-            ),
-          for (final r in newDevices)
-            ListTile(
-              leading: const Icon(Icons.bluetooth),
-              title: Text(r.device.name ?? 'Unknown Device'),
-              subtitle: Text('${r.device.address}   RSSI: ${r.rssi}'),
-              trailing: const Icon(Icons.link),
-              onTap: () => _pair(r.device),
-            ),
-        ],
-      ),
     );
   }
 }
-                  
