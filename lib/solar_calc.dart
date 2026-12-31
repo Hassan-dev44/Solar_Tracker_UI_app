@@ -84,13 +84,15 @@ class _SolarCalcPageState extends State<SolarCalcPage> {
   Timer? _tick;
   bool _useGps = true;
 
+  
   @override
   void initState() {
     super.initState();
     final now = DateTime.now();
     _date = DateTime(now.year, now.month, now.day);
     _time = TimeOfDay(hour: now.hour, minute: now.minute);
-        final g = widget.gps();
+    _tzC = TextEditingController(text: '5');
+    final g = widget.gps();
     final l0 = g.lat ?? kDefaultLat;
     _latC = TextEditingController(text: l0.toStringAsFixed(4));
     _lonC = TextEditingController(text: (g.lon ?? kDefaultLon).toStringAsFixed(4));
@@ -99,6 +101,7 @@ class _SolarCalcPageState extends State<SolarCalcPage> {
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && _useGps) setState(() {});
     });
+  }
 
   @override
   void dispose() {
