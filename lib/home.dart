@@ -5,6 +5,7 @@ import 'ble.dart';
 import 'main.dart';
 import 'pages.dart';
 import 'bt_test.dart';
+import 'solar3d.dart';
 
 class TrackerHomePage extends StatefulWidget {
   const TrackerHomePage({super.key});
@@ -139,7 +140,17 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
       }
     });
   }
-
+  TrackerSnapshot _snapshot() => TrackerSnapshot(
+        tilt: _tiltDeg,
+        tgtTilt: _targetTiltDeg,
+        az: _azDeg,
+        tgtAz: _targetAzDeg,
+        lat: double.tryParse(_lat),
+        lon: double.tryParse(_lon),
+        gpsFix: _gpsFix,
+        mode: _mode,
+        fsm: _fsmState,
+      );
   void _openPage(Widget page) {
     Navigator.of(context).pop();
     Navigator.of(context).push(
@@ -193,6 +204,15 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
             title: const Text('Project Synopsis'),
             onTap: () => _openPage(
                 const PdfPage(title: 'Project Synopsis', asset: 'assets/docs/synopsis.pdf')),
+          ),
+          ListTile(
+            leading: const Icon(Icons.threed_rotation, color: kTeal),
+            title: const Text('3D Solar View'),
+            onTap: () => _openPage(Solar3DPage(
+              snapshot: _snapshot,
+              send: _sendCmd,
+              isConnected: () => _isConnected,
+            )),
           ),
           ListTile(
             leading: const Icon(Icons.bug_report, color: kTeal),
