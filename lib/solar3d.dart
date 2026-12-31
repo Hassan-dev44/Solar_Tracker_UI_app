@@ -4,14 +4,13 @@ import 'package:flutter/material.dart';
 import 'main.dart';
 
 // ====== CALIBRATION (apne hardware ke mutabiq badlein) ======
-// Convention: tilt 0 = panel zameen ke barabar (flat), 90 = seedha khara.
+// Tilt 0 = panel flat, 90 = seedha khara.
 // Azimuth: 0 = North, 90 = East, 180 = South, 270 = West.
-// Agar STM32 ka 0 degree is se alag jagah ho to offset se theek karein.
-const double kTiltOffsetDeg = 0; // world = STM32 + offset
+const double kTiltOffsetDeg = 0;
 const double kAzOffsetDeg = 0;
-const double kMinTilt = 0, kMaxTilt = 90; // panel ki physical limits (world frame)
+const double kMinTilt = 0, kMaxTilt = 90;
 const double kMinAz = 0, kMaxAz = 360;
-const double kParkTilt = 0, kParkAz = 90; // raat ko panel yahan park hoga
+const double kParkTilt = 0, kParkAz = 90;
 const double kDefaultLat = 30.67, kDefaultLon = 73.11;
 
 double _rad(double d) => d * math.pi / 180;
@@ -150,7 +149,7 @@ class _Solar3DPageState extends State<Solar3DPage>
       final n = DateTime.now();
       return DateTime.utc(n.year, n.month, n.day)
           .add(Duration(minutes: (_simHour * 60).round()))
-          .subtract(const Duration(hours: 5)); // PKT = UTC+5
+          .subtract(const Duration(hours: 5));
     }
     return DateTime.now().toUtc();
   }
@@ -190,7 +189,8 @@ class _Solar3DPageState extends State<Solar3DPage>
     _followTimer?.cancel();
     if (v) {
       _sendGoto();
-      _followTimer = Timer.periodic(const Duration(seconds: 5), (_) => _sendGoto());
+      _followTimer =
+          Timer.periodic(const Duration(seconds: 5), (_) => _sendGoto());
     }
   }
 
@@ -207,22 +207,142 @@ class _Solar3DPageState extends State<Solar3DPage>
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(a, style: const TextStyle(color: Colors.white70)),
+            Flexible(
+                child: Text(a, style: const TextStyle(color: Colors.white70))),
+            const SizedBox(width: 8),
             Text(b, style: TextStyle(fontWeight: FontWeight.bold, color: color)),
           ],
         ),
       );
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _infoList() {
     final snap = _snap!;
     final connected = widget.isConnected();
-    final actualTilt = (snap.tilt + kTiltOffsetDeg);
-    final actualAz = (snap.az + kAzOffsetDeg);
+    final actualTilt = snap.tilt + kTiltOffsetDeg;
+    final actualAz = snap.az + kAzOffsetDeg;
     final eTilt = actualTilt - _ideal.tilt;
     final eAz = _angDiff(actualAz, _ideal.az);
     final pkt = DateTime.now().toUtc().add(const Duration(hours: 5));
 
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+      children: [
+        const Row(
+          children: [
+            Icon(Icons.square, size: 14, color: Color(0xFF2563EB)),
+            SizedBox(width: 4),
+            Text('Actual panel', style: TextStyle(fontSize: 12)),
+            SizedBox(width: 16),
+            Icon(Icons.crop_square, size: 14, color: Colors.amber),
+            SizedBox(width: 4),
+            Text('Ideal (sooraj ki taraf)', style: TextStyle(fontSize: 12)),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                _row('Sooraj elevation', '${_f(_sun.elev)}°'),
+                _row('Sooraj azimuth', '${_f(_sun.az)}°'),
+                _row(
+                    'Ideal Tilt / Az',
+                    _ideal.night
+                        ? 'Raat: park (${_f(kParkTilt)}° / ${_f(kParkAz)}°)'
+                        : '${_f(_ideal.tilt)}° / ${_f(_ideal.az)}°',
+                    color: Colors.amber),
+                _row(
+                    'Waqt',
+                    _sim
+                        ? '${_hm(_simHour)} (sim)'
+                        : '${_hm(pkt.hour + pkt.minute / 60)} PKT'),
+                _row('GPS',
+                    snap.gpsFix ? 'FIX' : 'NO FIX (default location)'),
+              ],
+            ),
+          ),
+        ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                _row('Hardware', connected ? 'Connected' : 'Not connected'),
+                _row('Mode / FSM', '${snap.mode} / ${snap.fsm}'),
+                _row('Actual Tilt / Az',
+                    '${_f(actualTilt)}° / ${_f(actualAz)}°',
+                    color: kTeal),
+                _row('STM Target Tilt / Az',
+                    '${_f(snap.tgtTilt + kTiltOffsetDeg)}° / ${_f(snap.tgtAz + kAzOffsetDeg)}°'),
+                _row('Error vs ideal',
+                    'Tilt ${_f(eTilt)}°   Az ${_f(eAz)}°',
+                    color: (eTilt.abs() < 3 && eAz.abs() < 3)
+                        ? Colors.greenAccent
+                        : Colors.orangeAccent),
+              ],
+            ),
+          ),
+        ),
+        Card(
+          child: Column(
+            children: [
+              SwitchListTile(
+                title: const Text('Simulation (demo)'),
+                subtitle: const Text('Hardware ke baghair poora din dekhein'),
+                value: _sim,
+                onChanged: (v) {
+                  setState(() {
+                    _sim = v;
+                    if (!v) _playing = false;
+                  });
+                  if (v && _follow) _toggleFollow(false);
+                },
+              ),
+              if (_sim)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
+                        onPressed: () => setState(() => _playing = !_playing),
+                      ),
+                      Expanded(
+                        child: Slider(
+                          value: _simHour,
+                          min: 0,
+                          max: 24,
+                          onChanged: (v) => setState(() => _simHour = v),
+                        ),
+                      ),
+                      Text(_hm(_simHour)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Card(
+          child: SwitchListTile(
+            title: const Text('Hardware ko ideal par chalao'),
+            subtitle: Text(
+              _sim
+                  ? 'Simulation band karein, phir on karein'
+                  : (connected
+                      ? 'Har 5 second GOTO,tilt,az bhejta hai'
+                      : 'Pehle Bluetooth connect karein'),
+            ),
+            value: _follow,
+            onChanged: (connected && !_sim) ? _toggleFollow : null,
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return GradientBg(
       child: Scaffold(
         appBar: AppBar(
@@ -240,20 +360,23 @@ class _Solar3DPageState extends State<Solar3DPage>
             ),
           ],
         ),
-        body: Column(
-          children: [
-            Expanded(
-              flex: 5,
-              child: GestureDetector(
-                onScaleStart: (_) => _baseZoom = _zoom,
-                onScaleUpdate: (d) {
-                  _yaw += d.focalPointDelta.dx * 0.01;
-                  _pitch = _cl(_pitch + d.focalPointDelta.dy * 0.01, 0.05, 1.45);
-                  if (d.scale != 1.0) _zoom = _cl(_baseZoom * d.scale, 0.5, 2.5);
-                },
-                child: AnimatedBuilder(
-                  animation: _ctrl,
-                  builder: (_, __) => CustomPaint(
+        body: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (_, __) => Column(
+            children: [
+              Expanded(
+                flex: 5,
+                child: GestureDetector(
+                  onScaleStart: (_) => _baseZoom = _zoom,
+                  onScaleUpdate: (d) {
+                    _yaw += d.focalPointDelta.dx * 0.01;
+                    _pitch =
+                        _cl(_pitch + d.focalPointDelta.dy * 0.01, 0.05, 1.45);
+                    if (d.scale != 1.0) {
+                      _zoom = _cl(_baseZoom * d.scale, 0.5, 2.5);
+                    }
+                  },
+                  child: CustomPaint(
                     size: Size.infinite,
                     painter: _ScenePainter(
                       yaw: _yaw,
@@ -268,122 +391,9 @@ class _Solar3DPageState extends State<Solar3DPage>
                   ),
                 ),
               ),
-            ),
-            Expanded(
-              flex: 5,
-              child: AnimatedBuilder(
-                animation: _ctrl,
-                builder: (_, __) => ListView(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.square, size: 14, color: Color(0xFF2563EB)),
-                        SizedBox(width: 4),
-                        Text('Actual panel', style: TextStyle(fontSize: 12)),
-                        SizedBox(width: 16),
-                        Icon(Icons.crop_square, size: 14, color: Colors.amber),
-                        SizedBox(width: 4),
-                        Text('Ideal (sooraj ki taraf)', style: TextStyle(fontSize: 12)),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          children: [
-                            _row('Sooraj elevation', '${_f(_sun.elev)}°'),
-                            _row('Sooraj azimuth', '${_f(_sun.az)}°'),
-                            _row('Ideal Tilt / Az',
-                                _ideal.night
-                                    ? 'Raat: park (${_f(kParkTilt)}° / ${_f(kParkAz)}°)'
-                                    : '${_f(_ideal.tilt)}° / ${_f(_ideal.az)}°',
-                                color: Colors.amber),
-                            _row('Waqt',
-                                _sim ? '${_hm(_simHour)} (sim)' : '${_hm(pkt.hour + pkt.minute / 60)} PKT'),
-                            _row('GPS', snap.gpsFix ? 'FIX' : 'NO FIX (default location)'),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          children: [
-                            _row('Hardware', connected ? 'Connected' : 'Not connected'),
-                            _row('Mode / FSM', '${snap.mode} / ${snap.fsm}'),
-                            _row('Actual Tilt / Az', '${_f(actualTilt)}° / ${_f(actualAz)}°',
-                                color: kTeal),
-                            _row('STM Target Tilt / Az',
-                                '${_f(snap.tgtTilt + kTiltOffsetDeg)}° / ${_f(snap.tgtAz + kAzOffsetDeg)}°'),
-                            _row('Error vs ideal', 'Tilt ${_f(eTilt)}°   Az ${_f(eAz)}°',
-                                color: (eTilt.abs() < 3 && eAz.abs() < 3)
-                                    ? Colors.greenAccent
-                                    : Colors.orangeAccent),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Card(
-                      child: Column(
-                        children: [
-                          SwitchListTile(
-                            title: const Text('Simulation (demo)'),
-                            subtitle: const Text('Hardware ke baghair poora din dekhein'),
-                            value: _sim,
-                            onChanged: (v) {
-                              setState(() {
-                                _sim = v;
-                                if (!v) _playing = false;
-                              });
-                              if (v && _follow) _toggleFollow(false);
-                            },
-                          ),
-                          if (_sim)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              child: Row(
-                                children: [
-                                  IconButton(
-                                    icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
-                                    onPressed: () => setState(() => _playing = !_playing),
-                                  ),
-                                  Expanded(
-                                    child: Slider(
-                                      value: _simHour,
-                                      min: 0,
-                                      max: 24,
-                                      onChanged: (v) => setState(() => _simHour = v),
-                                    ),
-                                  ),
-                                  Text(_hm(_simHour)),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Card(
-                      child: SwitchListTile(
-                        title: const Text('Hardware ko ideal par chalao'),
-                        subtitle: Text(
-                          _sim
-                              ? 'Simulation band karein, phir on karein'
-                              : (connected
-                                  ? 'Har 5 second GOTO,tilt,az bhejta hai'
-                                  : 'Pehle Bluetooth connect karein'),
-                        ),
-                        value: _follow,
-                        onChanged: (connected && !_sim) ? _toggleFollow : null,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+              Expanded(flex: 5, child: _infoList()),
+            ],
+          ),
         ),
       ),
     );
@@ -452,7 +462,8 @@ class _ScenePainter extends CustomPainter {
     tp.paint(c, o - Offset(tp.width / 2, tp.height / 2));
   }
 
-  void _panel(Canvas c, V3 pivot, double tiltDeg, double azDeg, {required bool ghost}) {
+  void _panel(Canvas c, V3 pivot, double tiltDeg, double azDeg,
+      {required bool ghost}) {
     final t = _rad(tiltDeg), a = _rad(azDeg);
     final n = V3(math.sin(t) * math.sin(a), math.sin(t) * math.cos(a), math.cos(t));
     final u = V3(-math.cos(t) * math.sin(a), -math.cos(t) * math.cos(a), math.sin(t));
@@ -486,7 +497,7 @@ class _ScenePainter extends CustomPainter {
         Paint()..color = front ? const Color(0xFF1D4ED8) : const Color(0xFF4B5563));
     final grid = Paint()
       ..strokeWidth = 1.2
-      ..color = (front ? const Color(0xFFBAE6FD) : const Color(0xFF9CA3AF));
+      ..color = front ? const Color(0xFFBAE6FD) : const Color(0xFF9CA3AF);
     for (int i = 1; i < 6; i++) {
       final s = -1 + 2 * i / 6;
       c.drawLine(_pr(corner(s, -1)), _pr(corner(s, 1)), grid);
@@ -502,37 +513,41 @@ class _ScenePainter extends CustomPainter {
         ..strokeWidth = 2.5
         ..color = const Color(0xFFE0F2FE),
     );
-    // normal arrow (panel kis taraf dekh raha hai)
     final p0 = _pr(pivot), p1 = _pr(pivot + n * 1.1);
-    c.drawLine(p0, p1, Paint()..strokeWidth = 3..color = kTeal);
+    c.drawLine(p0, p1, Paint()
+      ..strokeWidth = 3
+      ..color = kTeal);
     c.drawCircle(p1, 5, Paint()..color = kTeal);
   }
 
   @override
   void paint(Canvas c, Size s) {
     _size = s;
-    const R = 2.8;
+    const double gr = 2.8;
     const pivot = V3(0, 0, 1.2);
 
     // ground
-    c.drawPath(_circle(R), Paint()..color = kTeal.withOpacity(0.07));
+    c.drawPath(_circle(gr), Paint()..color = kTeal.withOpacity(0.07));
+    c.drawPath(
+      _circle(gr),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = kTeal.withOpacity(0.55),
+    );
     final gridP = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = kTeal.withOpacity(0.28);
-    c.drawPath(_circle(R), gridP..strokeWidth = 1.6..color = kTeal.withOpacity(0.55));
-    gridP
       ..strokeWidth = 0.8
       ..color = kTeal.withOpacity(0.25);
     c.drawPath(_circle(1.0), gridP);
     c.drawPath(_circle(1.9), gridP);
-    c.drawLine(_pr(const V3(-R, 0, 0)), _pr(const V3(R, 0, 0)), gridP);
-    c.drawLine(_pr(const V3(0, -R, 0)), _pr(const V3(0, R, 0)), gridP);
+    c.drawLine(_pr(const V3(-gr, 0, 0)), _pr(const V3(gr, 0, 0)), gridP);
+    c.drawLine(_pr(const V3(0, -gr, 0)), _pr(const V3(0, gr, 0)), gridP);
 
-    _label(c, 'N', _pr(const V3(0, R + 0.4, 0)), Colors.redAccent, 16);
-    _label(c, 'E', _pr(const V3(R + 0.4, 0, 0)), Colors.white70, 14);
-    _label(c, 'S', _pr(const V3(0, -R - 0.4, 0)), Colors.white70, 14);
-    _label(c, 'W', _pr(const V3(-R - 0.4, 0, 0)), Colors.white70, 14);
+    _label(c, 'N', _pr(const V3(0, gr + 0.4, 0)), Colors.redAccent, 16);
+    _label(c, 'E', _pr(const V3(gr + 0.4, 0, 0)), Colors.white70, 14);
+    _label(c, 'S', _pr(const V3(0, -gr - 0.4, 0)), Colors.white70, 14);
+    _label(c, 'W', _pr(const V3(-gr - 0.4, 0, 0)), Colors.white70, 14);
 
     // azimuth direction on ground
     final a = _rad(az);
@@ -559,11 +574,16 @@ class _ScenePainter extends CustomPainter {
     // sun
     if (sun.elev > 0) {
       final se = _rad(sun.elev), sa = _rad(sun.az);
-      final dir = V3(math.cos(se) * math.sin(sa), math.cos(se) * math.cos(sa), math.sin(se));
+      final dir = V3(
+          math.cos(se) * math.sin(sa), math.cos(se) * math.cos(sa), math.sin(se));
       final pos = pivot + dir * 3.8;
       final sp = _pr(pos);
-      c.drawLine(sp, _pr(pivot),
-          Paint()..strokeWidth = 1.5..color = Colors.amber.withOpacity(0.35));
+      c.drawLine(
+          sp,
+          _pr(pivot),
+          Paint()
+            ..strokeWidth = 1.5
+            ..color = Colors.amber.withOpacity(0.35));
       c.drawCircle(
         sp,
         26,
@@ -576,4 +596,23 @@ class _ScenePainter extends CustomPainter {
         ..strokeWidth = 2
         ..strokeCap = StrokeCap.round
         ..color = const Color(0xFFFDE047);
-      for (int i = 0
+      for (int i = 0; i < 8; i++) {
+        final r = i * math.pi / 4;
+        c.drawLine(sp + Offset(math.cos(r), math.sin(r)) * 16,
+            sp + Offset(math.cos(r), math.sin(r)) * 22, ray);
+      }
+    } else {
+      _label(c, 'NIGHT', Offset(s.width / 2, 24), Colors.white38, 14);
+    }
+
+    // ideal (ghost) then actual
+    _panel(c, pivot, idealTilt, idealAz, ghost: true);
+    _panel(c, pivot, tilt, az, ghost: false);
+
+    // motor hub
+    c.drawCircle(_pr(pivot), 7, Paint()..color = const Color(0xFFE5E7EB));
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
