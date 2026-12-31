@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'main.dart';
 import 'solar3d.dart';
+import 'dart:async';
 
 double _r(double d) => d * math.pi / 180;
 double _d(double r) => r * 180 / math.pi;
@@ -51,14 +52,19 @@ String _hmMin(double minutes) {
   return '${hh.toString().padLeft(2, '0')}:${m2.toString().padLeft(2, '0')}';
 }
 
+class GpsInfo {
+  final double? lat, lon;
+  final bool fix;
+  const GpsInfo(this.lat, this.lon, this.fix);
+}
+
 class SolarCalcPage extends StatefulWidget {
-  final double lat, lon;
+  final GpsInfo Function() gps;
   final void Function(String) send;
   final bool Function() isConnected;
   const SolarCalcPage({
     super.key,
-    required this.lat,
-    required this.lon,
+    required this.gps,
     required this.send,
     required this.isConnected,
   });
@@ -75,6 +81,8 @@ class _SolarCalcPageState extends State<SolarCalcPage> {
   late final TextEditingController _lonC;
   late final TextEditingController _ftC;
   late final TextEditingController _faC;
+  Timer? _tick;
+  bool _useGps = true;
 
   @override
   void initState() {
@@ -82,15 +90,19 @@ class _SolarCalcPageState extends State<SolarCalcPage> {
     final now = DateTime.now();
     _date = DateTime(now.year, now.month, now.day);
     _time = TimeOfDay(hour: now.hour, minute: now.minute);
-    _tzC = TextEditingController(text: '5');
-    _latC = TextEditingController(text: widget.lat.toStringAsFixed(4));
-    _lonC = TextEditingController(text: widget.lon.toStringAsFixed(4));
-    _ftC = TextEditingController(text: widget.lat.abs().round().toString());
-    _faC = TextEditingController(text: widget.lat >= 0 ? '180' : '0');
-  }
+        final g = widget.gps();
+    final l0 = g.lat ?? kDefaultLat;
+    _latC = TextEditingController(text: l0.toStringAsFixed(4));
+    _lonC = TextEditingController(text: (g.lon ?? kDefaultLon).toStringAsFixed(4));
+    _ftC = TextEditingController(text: l0.abs().round().toString());
+    _faC = TextEditingController(text: l0 >= 0 ? '180' : '0');
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _useGps) setState(() {});
+    });
 
   @override
   void dispose() {
+    _tick?.cancel();
     _tzC.dispose();
     _latC.dispose();
     _lonC.dispose();
@@ -119,10 +131,12 @@ class _SolarCalcPageState extends State<SolarCalcPage> {
     if (t != null) setState(() => _time = t);
   }
 
-  Widget _field(String label, TextEditingController c) => SizedBox(
+    Widget _field(String label, TextEditingController c, {bool enabled = true}) =>
+      SizedBox(
         width: 110,
         child: TextField(
           controller: c,
+          enabled: enabled,
           keyboardType:
               const TextInputType.numberWithOptions(decimal: true, signed: true),
           decoration: InputDecoration(
@@ -165,8 +179,15 @@ class _SolarCalcPageState extends State<SolarCalcPage> {
   @override
   Widget build(BuildContext context) {
     final tz = _clamp(_p(_tzC, 5), -12, 14);
-    final lat = _clamp(_p(_latC, kDefaultLat), -90, 90);
-    final lon = _clamp(_p(_lonC, kDefaultLon), -180, 180);
+        final g = widget.gps();
+    final gpsOk = g.lat != null && g.lon != null;
+    final useG = _useGps && gpsOk;
+    if (useG) {
+      _latC.text = g.lat!.toStringAsFixed(5);
+      _lonC.text = g.lon!.toStringAsFixed(5);
+    }
+    final lat = useG ? g.lat! : _clamp(_p(_latC, kDefaultLat), -90, 90);
+    final lon = useG ? g.lon! : _clamp(_p(_lonC, kDefaultLon), -180, 180);
     final fTilt = _clamp(_p(_ftC, 30), 0, 90);
     final fAz = _p(_faC, 180);
 
@@ -298,13 +319,27 @@ class _SolarCalcPageState extends State<SolarCalcPage> {
                 ],
               ),
               const SizedBox(height: 10),
+                            SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Location GPS se lo'),
+                subtitle: Text(
+                  !_useGps
+                      ? 'Manual location'
+                      : (gpsOk
+                          ? 'GPS: ${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}'
+                              '${g.fix ? '' : '  (aakhri fix, abhi signal nahi)'}'
+                          : 'GPS fix abhi nahi mili. Neeche wali location use ho rahi hai'),
+                ),
+                value: _useGps,
+                onChanged: (v) => setState(() => _useGps = v),
+              ),
               Wrap(
                 spacing: 8,
                 runSpacing: 10,
                 children: [
                   _field('UTC offset (PKT=5)', _tzC),
-                  _field('Latitude', _latC),
-                  _field('Longitude', _lonC),
+                  _field('Latitude', _latC, enabled: !useG),
+                  _field('Longitude', _lonC, enabled: !useG),
                   _field('Fixed tilt', _ftC),
                   _field('Fixed azimuth', _faC),
                 ],
