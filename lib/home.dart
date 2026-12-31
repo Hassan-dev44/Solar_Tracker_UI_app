@@ -6,6 +6,7 @@ import 'main.dart';
 import 'pages.dart';
 import 'bt_test.dart';
 import 'solar3d.dart';
+import 'solar_calc.dart';
 
 class TrackerHomePage extends StatefulWidget {
   const TrackerHomePage({super.key});
@@ -30,6 +31,8 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
   bool _gpsFix = false;
   String _lat = '30.6700';
   String _lon = '73.1100';
+  double? _gpsLatVal;
+  double? _gpsLonVal;
   String _pktTime = '--:--:--';
 
   double _accDeg = 0.0;
@@ -129,6 +132,12 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
         _lat = map['LAT'] ?? _lat;
         _lon = map['LON'] ?? _lon;
         _pktTime = map['PKT'] ?? _pktTime;
+        final la = double.tryParse(_lat);
+        final lo = double.tryParse(_lon);
+        if (_gpsFix && la != null && lo != null && !(la == 0 && lo == 0)) {
+          _gpsLatVal = la;
+          _gpsLonVal = lo;
+        }
       } else if (parts[0] == 'MPU') {
         _tiltDeg = double.tryParse(map['TILT'] ?? '') ?? _tiltDeg;
         _accDeg = double.tryParse(map['ACC'] ?? '') ?? _accDeg;
@@ -145,8 +154,8 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
         tgtTilt: _targetTiltDeg,
         az: _azDeg,
         tgtAz: _targetAzDeg,
-        lat: double.tryParse(_lat),
-        lon: double.tryParse(_lon),
+        lat: _gpsLatVal,
+        lon: _gpsLonVal,
         gpsFix: _gpsFix,
         mode: _mode,
         fsm: _fsmState,
@@ -210,6 +219,15 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
             title: const Text('3D Solar View'),
             onTap: () => _openPage(Solar3DPage(
               snapshot: _snapshot,
+              send: _sendCmd,
+              isConnected: () => _isConnected,
+            )),
+          ),
+          ListTile(
+            leading: const Icon(Icons.calculate, color: kTeal),
+            title: const Text('Solar Calculator'),
+            onTap: () => _openPage(SolarCalcPage(
+              gps: () => GpsInfo(_gpsLatVal, _gpsLonVal, _gpsFix),
               send: _sendCmd,
               isConnected: () => _isConnected,
             )),
