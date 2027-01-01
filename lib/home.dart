@@ -7,6 +7,7 @@ import 'pages.dart';
 import 'bt_test.dart';
 import 'solar3d.dart';
 import 'solar_calc.dart';
+import 'custom_time_card.dart';
 
 class TrackerHomePage extends StatefulWidget {
   const TrackerHomePage({super.key});
