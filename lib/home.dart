@@ -290,7 +290,22 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
             const SizedBox(height: 14),
             Reveal(index: 3, child: _buildMpuCard()),
             const SizedBox(height: 14),
-            Reveal(index: 4, child: _buildCreditsCard()),
+            Reveal(
+              index: 4,
+              child: CustomTimeCard(
+                connected: _isConnected,
+                send: _sendCmd,
+                lines: _ble.lines,
+                gpsLat: _gpsLatVal,
+                gpsLon: _gpsLonVal,
+                onSetOk: () {
+                  setState(() => _mode = 'AUTO');
+                  _sendCmd('GET_ALL');
+                },
+              ),
+            ),
+            const SizedBox(height: 14),
+            Reveal(index: 5, child: _buildCreditsCard()),
             const SizedBox(height: 20),
           ],
         ),
