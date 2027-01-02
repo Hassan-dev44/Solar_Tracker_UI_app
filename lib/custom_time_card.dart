@@ -1,20 +1,16 @@
-import 'dart:async';
 import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/material.dart';
 import 'main.dart';
+import 'stm_control.dart';
 
 class CustomTimeCard extends StatefulWidget {
   final bool connected;
-  final void Function(String) send; // '\n' home ka _sendCmd khud lagata hai
-  final Stream<String> lines;
-  final VoidCallback onSetOk;
+  final StmHub hub;
   final double? gpsLat, gpsLon;
   const CustomTimeCard({
     super.key,
     required this.connected,
-    required this.send,
-    required this.lines,
-    required this.onSetOk,
+    required this.hub,
     this.gpsLat,
     this.gpsLon,
   });
@@ -26,13 +22,8 @@ class CustomTimeCard extends StatefulWidget {
 class _CustomTimeCardState extends State<CustomTimeCard> {
   late DateTime _date;
   int _h = 12, _m = 0, _s = 0;
-  final _latC = TextEditingController(text: '31.6939');
-  final _lonC = TextEditingController(text: '74.2505');
-  StreamSubscription<String>? _sub;
-  Timer? _timeout;
-  String _status = 'Date, time aur location chunein';
-  Color _statusColor = Colors.white70;
-  bool _waiting = false;
+  final _latC = TextEditingController(text: '30.6700');
+  final _lonC = TextEditingController(text: '73.1100');
 
   @override
   void initState() {
@@ -42,50 +33,16 @@ class _CustomTimeCardState extends State<CustomTimeCard> {
     _h = n.hour;
     _m = n.minute;
     _s = 0;
-    _sub = widget.lines.listen(_onLine);
   }
 
   @override
   void dispose() {
-    _sub?.cancel();
-    _timeout?.cancel();
     _latC.dispose();
     _lonC.dispose();
     super.dispose();
   }
 
   String _2(int v) => v.toString().padLeft(2, '0');
-
-  void _setStatus(String t, Color c, {bool waiting = false}) {
-    if (!mounted) return;
-    setState(() {
-      _status = t;
-      _statusColor = c;
-      _waiting = waiting;
-    });
-  }
-
-  void _onLine(String raw) {
-    final line = raw.trim();
-    if (!_waiting) return;
-    if (line == 'OK,SET') {
-      _timeout?.cancel();
-      _setStatus('Panel set ho raha hai', Colors.greenAccent);
-      widget.onSetOk();
-    } else if (line == 'ERR,SET') {
-      _timeout?.cancel();
-      _setStatus('Command ghalat hai', Colors.redAccent);
-    }
-  }
-
-  void _sendAndWait(String cmd) {
-    widget.send(cmd);
-    _timeout?.cancel();
-    _setStatus('Bhej diya, jawab ka intezar...', Colors.amber, waiting: true);
-    _timeout = Timer(const Duration(seconds: 3), () {
-      if (_waiting) _setStatus('Koi jawab nahi', Colors.orangeAccent);
-    });
-  }
 
   Future<void> _pickDate() async {
     final d = await showDatePicker(
@@ -182,25 +139,26 @@ class _CustomTimeCardState extends State<CustomTimeCard> {
     final lat = double.tryParse(_latC.text.trim().replaceAll(',', '.'));
     final lon = double.tryParse(_lonC.text.trim().replaceAll(',', '.'));
     if (lat == null || lon == null) {
-      _setStatus('Latitude aur Longitude likhein (jaise 31.6939)', Colors.redAccent);
+      widget.hub.note(
+          'Latitude aur Longitude likhein (jaise 30.6700)', 'time', Lvl.err);
       return;
     }
     if (lat < -66 || lat > 66) {
-      _setStatus('Latitude -66 se 66 ke beech honi chahiye', Colors.redAccent);
+      widget.hub.note('Latitude -66 se 66 ke beech honi chahiye', 'time', Lvl.err);
       return;
     }
     if (lon < -180 || lon > 180) {
-      _setStatus('Longitude -180 se 180 ke beech honi chahiye', Colors.redAccent);
+      widget.hub.note(
+          'Longitude -180 se 180 ke beech honi chahiye', 'time', Lvl.err);
       return;
     }
-    final yy = _2(_date.year % 100);
-    final cmd = 'SET,${_2(_date.day)}.${_2(_date.month)}.$yy,'
+    final cmd = 'SET,${_2(_date.day)}.${_2(_date.month)}.${_2(_date.year % 100)},'
         '${_2(_h)}:${_2(_m)}:${_2(_s)},'
         '${lat.toStringAsFixed(4)},${lon.toStringAsFixed(4)}';
-    _sendAndWait(cmd);
+    widget.hub.request(cmd, 'time');
   }
 
-  void _useGps() => _sendAndWait('SET,GPS');
+  void _useGps() => widget.hub.request('SET,GPS', 'time');
 
   @override
   Widget build(BuildContext context) {
@@ -215,7 +173,7 @@ class _CustomTimeCardState extends State<CustomTimeCard> {
               children: [
                 Icon(Icons.edit_calendar, color: kTeal),
                 SizedBox(width: 8),
-                Text('Custom Location & Time',
+                Text('Location & Time',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               ],
             ),
@@ -305,23 +263,11 @@ class _CustomTimeCardState extends State<CustomTimeCard> {
               ],
             ),
             const SizedBox(height: 10),
-            Row(
-              children: [
-                if (_waiting)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 8),
-                    child: SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2)),
-                  ),
-                Expanded(
-                  child: Text(
-                    c ? _status : 'Pehle Bluetooth connect karein',
-                    style: TextStyle(color: c ? _statusColor : Colors.orangeAccent),
-                  ),
-                ),
-              ],
+            StmStatusLine(
+              hub: widget.hub,
+              src: 'time',
+              connected: c,
+              idle: 'Date, time aur location chunein',
             ),
           ],
         ),
