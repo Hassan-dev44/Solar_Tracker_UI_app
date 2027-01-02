@@ -8,6 +8,7 @@ import 'bt_test.dart';
 import 'solar3d.dart';
 import 'solar_calc.dart';
 import 'custom_time_card.dart';
+import 'stm_control.dart';
 
 class TrackerHomePage extends StatefulWidget {
   const TrackerHomePage({super.key});
@@ -18,6 +19,7 @@ class TrackerHomePage extends StatefulWidget {
 
 class _TrackerHomePageState extends State<TrackerHomePage> {
   final BleSerial _ble = BleSerial();
+  late final StmHub _hub;
   StreamSubscription<String>? _lineSub;
   bool _isConnecting = false;
 
@@ -47,6 +49,14 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
   @override
   void initState() {
     super.initState();
+    _hub = StmHub(
+      send: _sendCmd,
+      lines: _ble.lines,
+      onSetOk: () {
+        if (mounted) setState(() => _mode = 'AUTO');
+        _sendCmd('GET_ALL');
+      },
+    );
     _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (_isConnected) {
         _sendCmd('GET_ALL');
@@ -57,6 +67,7 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
   @override
   void dispose() {
     _pollTimer?.cancel();
+    _hub.dispose();
     _lineSub?.cancel();
     _ble.disconnect();
     super.dispose();
@@ -150,6 +161,7 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
       }
     });
   }
+
   TrackerSnapshot _snapshot() => TrackerSnapshot(
         tilt: _tiltDeg,
         tgtTilt: _targetTiltDeg,
@@ -161,6 +173,7 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
         mode: _mode,
         fsm: _fsmState,
       );
+
   void _openPage(Widget page) {
     Navigator.of(context).pop();
     Navigator.of(context).push(
@@ -283,8 +296,18 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
           padding: const EdgeInsets.all(16),
           children: [
             Reveal(index: 0, child: _buildModeBanner()),
+            const SizedBox(height: 10),
+            StmStatusCard(hub: _hub),
             const SizedBox(height: 14),
             Reveal(index: 1, child: _buildMotorControlCard()),
+            const SizedBox(height: 14),
+            ManualAngleCard(connected: _isConnected, hub: _hub),
+            const SizedBox(height: 14),
+            QuickActionsCard(
+              connected: _isConnected,
+              hub: _hub,
+              onAuto: () => _setMode('AUTO'),
+            ),
             const SizedBox(height: 14),
             Reveal(index: 2, child: _buildGpsCard()),
             const SizedBox(height: 14),
@@ -294,14 +317,9 @@ class _TrackerHomePageState extends State<TrackerHomePage> {
               index: 4,
               child: CustomTimeCard(
                 connected: _isConnected,
-                send: _sendCmd,
-                lines: _ble.lines,
+                hub: _hub,
                 gpsLat: _gpsLatVal,
                 gpsLon: _gpsLonVal,
-                onSetOk: () {
-                  setState(() => _mode = 'AUTO');
-                  _sendCmd('GET_ALL');
-                },
               ),
             ),
             const SizedBox(height: 14),
